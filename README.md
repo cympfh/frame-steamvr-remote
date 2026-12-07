@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/cympfh/frame-steamvr-remote/main/in
 ヘッドセットの中で、SteamVR のダッシュボードを開くと **「SteamVR リモート」のパネル** があります。ペアリングのコードも、パネルのテンキーで入力できます。Frame と PC の SteamVR がつながっていなくても、同じ Wi-Fi/LAN にいれば使えます。
 
 - デスクトップモードのアプリメニュー →「SteamVR リモート」でも、同じ操作の画面を開けます。
-- パネルは systemd のユーザーユニット(`frame-steamvr-remote-overlay.service`)で、SteamVR と一緒に自動で起動します。止めるには `systemctl --user disable --now frame-steamvr-remote-overlay.service`。
+- パネルは systemd のユーザーユニット(`frame-steamvr-remote-overlay.service`)で、SteamVR と一緒に自動で起動します。パネルが遅れたり失敗したりしても、SteamVR や Frame の起動は待たされません。止めるには `systemctl --user disable --now frame-steamvr-remote-overlay.service`。
 - ダッシュボードに出ないときは、Konsole で `systemctl --user status frame-steamvr-remote-overlay.service` を見るか、上の入れかたのコマンドをもう一度実行してください。
 
 ## 使いかた

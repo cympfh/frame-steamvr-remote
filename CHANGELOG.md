@@ -1,5 +1,12 @@
 # 変更履歴
 
+## 0.2.4
+- **パネルが SteamVR や Frame の起動を待たせないようにした**(Frame 側のみ)。パネル自体が出ないことはある。
+  - 待ちは最大 60 秒。sleep の回数ではなく、開始からの期限で打ち切る。ユニットの起動は 120 秒で時間切れ。10 分のあいだに 5 回失敗したら、それ以上は起動し直さない(`vrwebhelper` が出ないときに繰り返さない)。
+  - パネルから SteamVR を待たせる設定は無い(`Before=` も `RequiredBy=` も、SteamVR 側の `Requires=` も無い)。SteamVR がパネルを弱く起動するだけ(`WantedBy=`)。パネルが遅れたり失敗したりしても、SteamVR と Frame の起動はそのまま進む。
+  - すでに入れている場合は、入れかたのコマンドをもう一度実行すると、この直しが入ります。
+- PC 側(Windows)のプログラムは変わっていません。
+
 ## 0.2.3
 - **Frame を起動するたびに、画面が紺のまま SteamVR のダッシュボードが出ないことがあったのを直した**(Frame 側のみ)。
   - 原因: 起動時に `gamescope-session.service` が時間切れ(TimeoutStartSec=5)になると `steamvr.service` も失敗する。パネル(`frame-steamvr-remote-overlay.service`)は `After=` と `PartOf=` だけで、SteamVR が失敗しても起動してしまう。パネルが OpenVR にオーバーレイとしてつながると、動いていない SteamVR の代わりに自分で `vrserver` を起動する。その `vrserver` は失敗した Xwayland に結びつき、`vrwebhelper` が `X server INVALID` で終わる。画面は紺のままで、ダッシュボードが出ない。
