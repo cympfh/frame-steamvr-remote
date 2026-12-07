@@ -6,12 +6,13 @@
 #   外す:    curl -fsSL https://raw.githubusercontent.com/cympfh/frame-steamvr-remote/main/install.sh | bash -s -- --uninstall
 #
 # 入れるもの(全部ユーザー領域。pacman も steamos-readonly も使わない):
-#   ~/.local/opt/frame-steamvr-remote/                          本体(Python)
+#   ~/.local/opt/frame-steamvr-remote/                          本体(Python)と wait-for-steamvr.sh
 #   ~/.local/bin/frame-steamvr-remote                           コマンド
 #   ~/.local/share/frame-steamvr-remote/                        画像など
 #   ~/.local/share/applications/frame-steamvr-remote.desktop と アイコン(デスクトップモード用)
 #   ~/.config/systemd/user/frame-steamvr-remote-overlay.service SteamVR のダッシュボードのパネル。SteamVR と一緒に自動で起動する
-#       (frame-mic-tuner などと同じ仕組み: After/PartOf=steamvr.service、WantedBy=steamvr.service)
+#       (After/PartOf/Requisite=steamvr.service、WantedBy=steamvr.service。
+#        起動前に wait-for-steamvr.sh で、SteamVR と vrwebhelper が揃うまで待つ)
 # SteamVR が動いているときは、そのパネルをその場で起動する(SteamVR 自体は再起動しない)。
 # 0.1.x で入れた、クイックランチのタイル(登録ファイルと appconfig.json の 1 行)は、バックアップを取って外す。
 # Steam のライブラリの「SteamVR リモート」(0.1.x が足した非 Steam ショートカット)には触らない(Steam が動いている間は
@@ -120,7 +121,7 @@ if [[ -z "$here" ]]; then
 fi
 
 mkdir -p "$opt" "$share" "$(dirname "$bin")" "$(dirname "$desktop")" "$(dirname "$icon")" "$unit_dir"
-for f in fsr_core.py fsr_arm.py fsr_model.py fsr_openvr.py fsr_cairo.py fsr_overlay.py fsr_gui.py frame-steamvr-remote; do
+for f in fsr_core.py fsr_arm.py fsr_model.py fsr_openvr.py fsr_cairo.py fsr_overlay.py fsr_gui.py frame-steamvr-remote wait-for-steamvr.sh; do
     install -m755 "$here/frame/$f" "$opt/$f.new"
     mv -f "$opt/$f.new" "$opt/$f"
 done
@@ -154,14 +155,17 @@ for f in header.png capsule.png; do   # 0.1.x のタイル用の画像。消さ�
     if [[ -f "$share/$f" ]]; then mkdir -p "$share/old"; mv "$share/$f" "$share/old/$f"; fi
 done
 
-# SteamVR のダッシュボードのパネルの常駐(systemd のユーザーユニット。ほかの Frame 用ツールと同じ作り)
+# SteamVR のダッシュボードのパネルの常駐(systemd のユーザーユニット。SteamVR が動いているときだけ起動する)
 cat > "$unit" <<UNIT
 [Unit]
 Description=SteamVR リモート(SteamVR のダッシュボードのパネル)
 After=steamvr.service
 PartOf=steamvr.service
+Requisite=steamvr.service
 
 [Service]
+# Requisite で拒否された起動は Restart=always がやり直さない。許されたあとに、ここで vrwebhelper まで待つ。
+ExecStartPre=%h/.local/opt/$name/wait-for-steamvr.sh
 ExecStart=%h/.local/bin/$name overlay
 Restart=always
 RestartSec=5

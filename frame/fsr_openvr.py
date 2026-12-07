@@ -86,7 +86,8 @@ INIT_ERRORS = {
     403: "VRInitError_Compositor_OverlayInitFailed",
 }
 
-APP_OVERLAY = 2          # VRApplication_Overlay
+APP_OVERLAY = 2          # VRApplication_Overlay。サーバーが無いと自分で vrserver を起動する
+APP_BACKGROUND = 3       # VRApplication_Background。サーバーが無いときは失敗するだけで、vrserver は起動しない
 INPUT_MOUSE = 1          # VROverlayInputMethod_Mouse
 FLAG_ENABLE_CLICK_STABILIZATION = 1 << 27
 
@@ -153,11 +154,26 @@ class Overlay:
         """
         return INIT_ERRORS.get(err, "VRInitError %d" % err)
 
-    def init(self):
+    def _vr_init(self, app_type):
         err = ctypes.c_int(0)
-        self.lib.VR_InitInternal(ctypes.byref(err), APP_OVERLAY)
-        if err.value != 0:
-            raise OpenVRError("SteamVR につなげません: %s" % self._sym(err.value), err.value)
+        self.lib.VR_InitInternal(ctypes.byref(err), app_type)
+        return err.value
+
+    def init(self):
+        """SteamVR につなぐ。動いていなければ OpenVRError(vrserver は起動しない)。
+
+        Overlay として先に VR_Init すると、SteamVR がいないときに自分で vrserver を起動する。
+        起動に失敗した Xwayland に結びついた vrserver が残ると、画面が紺のままダッシュボードが出ない。
+        Background は vrserver を起動しない。つながったときだけ、いったん切って Overlay でつなぎ直す。
+        """
+        err = self._vr_init(APP_BACKGROUND)
+        if err != 0:
+            raise OpenVRError("SteamVR につなげません: %s" % self._sym(err), err)
+        self.inited = True
+        self.shutdown()
+        err = self._vr_init(APP_OVERLAY)
+        if err != 0:
+            raise OpenVRError("SteamVR につなげません: %s" % self._sym(err), err)
         self.inited = True
         last = None
         for ver in OVERLAY_VERSIONS:
