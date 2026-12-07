@@ -4,6 +4,7 @@ import stat
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -25,6 +26,7 @@ class WaitScriptTest(unittest.TestCase):
         _write(os.path.join(self.bin, "systemctl"), textwrap.dedent("""\
             #!/bin/bash
             echo "systemctl $*" >> "$FSR_TEST_LOG"
+            [ -n "${FSR_SYS_SLEEP:-}" ] && sleep "$FSR_SYS_SLEEP"
             if [ "${1:-}" = "--user" ] && [ "${2:-}" = "is-active" ]; then
                 f="$FSR_TEST_DIR/sys.count"
                 n=0
@@ -77,12 +79,24 @@ class WaitScriptTest(unittest.TestCase):
         self.assertIn("pgrep -x vrwebhelper", log)
 
     def test_waits_until_vrwebhelper_exists(self):
-        # systemctl は最初から成功。vrwebhelper は 1 巡目の 3 回の pgrep では見つからず、次の巡で見つかる。
-        r = self._run(FSR_PG_READY_ON="4")
+        # systemctl は最初から成功。vrwebhelper は 1 回目の pgrep -x では見つからず、次の巡で見つかる。
+        r = self._run(FSR_PG_READY_ON="2")
         self.assertEqual(r.returncode, 0, r.stderr)
         log = self._read_log()
-        self.assertGreaterEqual(log.count("pgrep "), 4)
+        self.assertGreaterEqual(log.count("pgrep -x vrwebhelper"), 2)
+        self.assertNotIn("pgrep -f", log)
+        self.assertNotIn("vrwebhelper.sh", log)
         self.assertGreaterEqual(log.count("is-active"), 2)
+
+    def test_stops_at_deadline_not_after_extra_sleeps(self):
+        # 確認に 0.6 秒かかる。回数で 2 回寝ると 3 秒を超える。期限 2 秒なら、過ぎたあとは寝ない。
+        started = time.monotonic()
+        r = self._run(FSR_STEAMVR_WAIT_SEC="2", FSR_SYS_READY_ON="99", FSR_SYS_SLEEP="0.6")
+        elapsed = time.monotonic() - started
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertGreater(elapsed, 1.5)
+        self.assertLess(elapsed, 2.9)
+        self.assertLessEqual(self._read_log().count("is-active"), 3)
 
     def test_does_not_succeed_when_only_vrwebhelper_is_up(self):
         r = self._run(FSR_STEAMVR_WAIT_SEC="1", FSR_SYS_READY_ON="99")
@@ -116,14 +130,25 @@ class InstallUnitTest(unittest.TestCase):
         self.assertIn("PartOf=steamvr.service\n", unit)
         self.assertIn("Requisite=steamvr.service\n", unit)
         self.assertIn("WantedBy=steamvr.service\n", unit)
+        self.assertIn("StartLimitIntervalSec=600\n", unit)
+        self.assertIn("StartLimitBurst=5\n", unit)
+        self.assertIn("TimeoutStartSec=120\n", unit)
         self.assertIn("ExecStartPre=%h/.local/opt/frame-steamvr-remote/wait-for-steamvr.sh\n", unit)
         self.assertIn("ExecStart=%h/.local/bin/frame-steamvr-remote overlay\n", unit)
         self.assertIn("Restart=always\n", unit)
+        directives = "\n".join(
+            line for line in unit.splitlines() if line.strip() and not line.lstrip().startswith("#")
+        )
+        for banned in ("Before=", "RequiredBy=", "Requires=", "BindsTo=", "Upholds=", "PropagatesStopTo="):
+            self.assertNotIn(banned, directives)
+        self.assertEqual(directives.count("WantedBy="), 1)
         script = os.path.join(home, ".local/opt/frame-steamvr-remote/wait-for-steamvr.sh")
         self.assertTrue(os.path.isfile(script))
         self.assertTrue(os.stat(script).st_mode & stat.S_IXUSR)
         with open(script, encoding="utf-8") as f:
             body = f.read()
-        self.assertIn("FSR_STEAMVR_WAIT_SEC:-90", body)
+        self.assertIn("FSR_STEAMVR_WAIT_SEC:-60", body)
+        self.assertIn("pgrep -x vrwebhelper", body)
+        self.assertNotIn("pgrep -f", body)
         self.assertIn("steamvr.service", body)
         self.assertIn("vrwebhelper", body)

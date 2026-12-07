@@ -12,7 +12,8 @@
 #   ~/.local/share/applications/frame-steamvr-remote.desktop と アイコン(デスクトップモード用)
 #   ~/.config/systemd/user/frame-steamvr-remote-overlay.service SteamVR のダッシュボードのパネル。SteamVR と一緒に自動で起動する
 #       (After/PartOf/Requisite=steamvr.service、WantedBy=steamvr.service。
-#        起動前に wait-for-steamvr.sh で、SteamVR と vrwebhelper が揃うまで待つ)
+#        Before= も RequiredBy= も steamvr 側の Requires= も無いので、SteamVR や Frame の起動は待たない。
+#        起動前に wait-for-steamvr.sh で最大 60 秒待つ。10 分に 5 回失敗したら諦める)
 # SteamVR が動いているときは、そのパネルをその場で起動する(SteamVR 自体は再起動しない)。
 # 0.1.x で入れた、クイックランチのタイル(登録ファイルと appconfig.json の 1 行)は、バックアップを取って外す。
 # Steam のライブラリの「SteamVR リモート」(0.1.x が足した非 Steam ショートカット)には触らない(Steam が動いている間は
@@ -162,11 +163,15 @@ Description=SteamVR リモート(SteamVR のダッシュボードのパネル)
 After=steamvr.service
 PartOf=steamvr.service
 Requisite=steamvr.service
+# 失敗が続いたら諦める。steamvr.service を待たせない(Before= / RequiredBy= / Requires= は付けない)。
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 # Requisite で拒否された起動は Restart=always がやり直さない。許されたあとに、ここで vrwebhelper まで待つ。
 ExecStartPre=%h/.local/opt/$name/wait-for-steamvr.sh
 ExecStart=%h/.local/bin/$name overlay
+TimeoutStartSec=120
 Restart=always
 RestartSec=5
 RestartPreventExitStatus=3
