@@ -52,6 +52,71 @@ class OpenvrTableTest(unittest.TestCase):
                 return
         self.skipTest("openvr_capi.h が無い(Frame の SteamVR にはある)")
 
+    def test_app_types(self):
+        # openvr.h の EVRApplicationType。Background は vrserver を起動しない。
+        self.assertEqual(vr.APP_OVERLAY, 2)
+        self.assertEqual(vr.APP_BACKGROUND, 3)
+
+    def _bare_overlay(self, init_err):
+        o = vr.Overlay.__new__(vr.Overlay)
+        calls = []
+
+        class Lib:
+            def VR_InitInternal(self, err, app):
+                calls.append(("init", app))
+                err._obj.value = init_err(app)
+
+            def VR_ShutdownInternal(self):
+                calls.append(("shutdown",))
+
+            def VR_GetGenericInterface(self, name, err):
+                calls.append(("iface", bytes(name)))
+                err._obj.value = 1
+                return None
+
+        o.lib = Lib()
+        o.inited = False
+        o.fn = None
+        return o, calls
+
+    def test_init_does_not_try_overlay_when_background_fails(self):
+        o, calls = self._bare_overlay(lambda app: 121 if app == vr.APP_BACKGROUND else 0)
+        with self.assertRaises(vr.OpenVRError) as cm:
+            o.init()
+        self.assertEqual(cm.exception.code, 121)
+        self.assertEqual(calls, [("init", vr.APP_BACKGROUND)])
+        self.assertFalse(o.inited)
+
+    def test_init_shuts_down_background_then_inits_overlay(self):
+        o, calls = self._bare_overlay(lambda app: 0)
+        with self.assertRaises(vr.OpenVRError) as cm:
+            o.init()
+        self.assertIn("IVROverlay", str(cm.exception))
+        self.assertEqual(calls, [
+            ("init", vr.APP_BACKGROUND),
+            ("shutdown",),
+            ("init", vr.APP_OVERLAY),
+            ("iface", b"FnTable:IVROverlay_028"),
+            ("iface", b"FnTable:IVROverlay_027"),
+            ("shutdown",),
+        ])
+        self.assertFalse(o.inited)
+
+    def test_init_stops_when_overlay_reinit_fails(self):
+        def init_err(app):
+            return 0 if app == vr.APP_BACKGROUND else 300
+
+        o, calls = self._bare_overlay(init_err)
+        with self.assertRaises(vr.OpenVRError) as cm:
+            o.init()
+        self.assertEqual(cm.exception.code, 300)
+        self.assertEqual(calls, [
+            ("init", vr.APP_BACKGROUND),
+            ("shutdown",),
+            ("init", vr.APP_OVERLAY),
+        ])
+        self.assertFalse(o.inited)
+
     def test_event_layout(self):
         import ctypes
         self.assertEqual(ctypes.sizeof(vr.VREvent), 60)
